@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <BoardConfig.h>
 #include <esp_sleep.h>
+#if FREEINK_DEVICE_PICCO
+#include <driver/rtc_io.h>
+#endif
 #include <soc/soc_caps.h>
 
 namespace freeink {
@@ -23,6 +26,24 @@ void PowerManager::armWakeOnPins(uint64_t gpioMask, bool wakeLow) {
   const esp_sleep_ext1_wakeup_mode_t lowMode = ESP_EXT1_WAKEUP_ALL_LOW;
 #else
   const esp_sleep_ext1_wakeup_mode_t lowMode = ESP_EXT1_WAKEUP_ANY_LOW;
+#endif
+#if FREEINK_DEVICE_PICCO
+  // Picco GPIO2 has no external pull: ext1 hands the pad to the RTC domain, where
+  // pinMode()'s digital pull does not apply. Set the idle pull in the RTC domain
+  // and keep that domain powered (as upstream freeink-sdk does), else the pad
+  // floats, wakes at random and a real press can be missed.
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+  for (int pin = 0; pin < 64; ++pin) {
+    if (((gpioMask >> pin) & 1) == 0) continue;
+    const auto g = static_cast<gpio_num_t>(pin);
+    if (wakeLow) {
+      rtc_gpio_pulldown_dis(g);
+      rtc_gpio_pullup_en(g);
+    } else {
+      rtc_gpio_pullup_dis(g);
+      rtc_gpio_pulldown_en(g);
+    }
+  }
 #endif
   esp_sleep_enable_ext1_wakeup(gpioMask, wakeLow ? lowMode : ESP_EXT1_WAKEUP_ANY_HIGH);
 #elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
