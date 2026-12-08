@@ -100,7 +100,19 @@ void PowerManager::powerDownRailsForSleep() {
   // whose panel rail remains powered (X4 Pro) keep RESET HIGH so a UC8179 cannot
   // drift out of DSLP and restart its analog booster. EpdBus and XteinkDetect
   // release the hold before issuing a reset pulse on wake.
+#if FREEINK_DEVICE_PICCO
+  // Picco's panel and SD share the gated GPIO0 rail (sd.powerEnable), which is
+  // off in sleep. Park the SD bus LOW before it drops so the bus cannot back-feed
+  // the unpowered card (stock does; upstream 2ca5e31), and hold RESET LOW so it
+  // cannot back-power the unpowered panel through its RESET diode (~10%/night,
+  // upstream 25cd36c). SdmmcBlockDevice::begin() and the panel probe release them.
+  for (const int8_t pin : {b.sdmmc.clk, b.sdmmc.cmd, b.sdmmc.d0, b.sdmmc.d1, b.sdmmc.d2, b.sdmmc.d3}) {
+    holdRailOff(pin, LOW);
+  }
+  const uint8_t resetSleepLevel = LOW;
+#else
   const uint8_t resetSleepLevel = b.display.powerEnable >= 0 ? LOW : HIGH;
+#endif
   holdRailOff(b.display.rst, resetSleepLevel);
 #if FREEINK_DEVICE_X4PRO
   // X4 Pro keeps the SSD1677 powered (GPIO1 stays HIGH), and its inputs must not
